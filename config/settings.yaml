@@ -1,0 +1,159 @@
+system:
+  python_version: "3.10"
+  cpu_threads: 4
+  memory_limit_gb: 10
+  temp_dir: "./temp"
+  output_dir: "./output"
+  debug_mode: true
+  log_level: "INFO"
+
+models:
+  doclayout_yolo:
+    model_path: "./models/doclayout_yolo.pt"
+    confidence_threshold: 0.3
+    device: "cpu"
+    image_size: 1024
+    download_url: "https://github.com/opendatalab/DocLayout-YOLO/releases/download/v1.0/doclayout_yolo.pt"
+  
+  paddleocr:
+    # PaddleOCR v3.1.0 official parameters
+    version: "3.1.0"
+    use_doc_orientation_classify: false    # Document orientation classification
+    use_doc_unwarping: false              # Document unwarping preprocessing  
+    use_textline_orientation: true        # Text line orientation (replaces use_angle_cls)
+    
+    # Method configuration
+    preferred_method: "predict"           # Use predict() method for v3.1.0
+    fallback_method: "ocr"               # Fallback to ocr() if needed
+    
+    # Language support (handled internally by v3.1.0)
+    primary_languages: ["id", "en"]      # Indonesian and English
+    
+    # Model selection (optional - v3.1.0 uses PP-OCRv5 by default)
+    models:
+      detection: "PP-OCRv5_server_det"    # Auto-downloaded
+      recognition: "PP-OCRv5_server_rec"  # Auto-downloaded
+      orientation: "PP-LCNet_x1_0_textline_ori"  # For textline orientation
+    
+    # Processing configurations
+    processing:
+      enable_orientation_classify: false   # Keep false for performance
+      enable_document_unwarping: false     # Keep false unless needed
+      enable_textline_orientation: true    # Enable for better text recognition
+      
+    # Performance settings
+    performance:
+      auto_download_models: true          # Allow automatic model download
+      model_cache_dir: "~/.paddlex/official_models"  # Default cache location
+      initialization_timeout: 300        # Timeout for model loading (seconds)
+
+extraction:
+  image_dpi: 300
+  preprocessing:
+    enhance_contrast: true
+    denoise: true
+    binarize: false
+    rotation_correction: true
+  
+  ocr:
+    # Updated for PaddleOCR v3.1.0
+    method: "predict"                     # Use predict() method
+    fallback_enabled: true
+    multiple_attempts: 3
+    context_aware: true
+    confidence_threshold: 0.3
+    lang_detection: true
+    
+    # v3.1.0 specific settings
+    orientation_detection: true           # Use textline orientation
+    document_preprocessing: false         # Disable heavy preprocessing
+    result_format: "structured"           # Use structured result format
+
+templates:
+  primary_template: "telkom_2024"
+  fallback_enabled: true
+  compliance_threshold: 0.75
+  template_dir: "./src/templates"
+  
+validation:
+  strict_mode: false
+  business_rules_enabled: true
+  output_validation: true
+  required_fields: 11
+
+performance:
+  batch_size: 5
+  max_workers: 4
+  timeout_seconds: 300
+  memory_cleanup: true
+
+# PaddleOCR v3.1.0 compatibility settings
+paddleocr_v31:
+  # Core parameters (as tested and working)
+  initialization:
+    use_doc_orientation_classify: false
+    use_doc_unwarping: false
+    use_textline_orientation: true
+  
+  # Configuration profiles for different use cases
+  profiles:
+    minimal:
+      use_doc_orientation_classify: false
+      use_doc_unwarping: false
+      use_textline_orientation: false
+      description: "Fastest processing, basic accuracy"
+    
+    balanced:
+      use_doc_orientation_classify: false
+      use_doc_unwarping: false
+      use_textline_orientation: true
+      description: "Good balance of speed and accuracy (recommended)"
+    
+    maximum:
+      use_doc_orientation_classify: true
+      use_doc_unwarping: true
+      use_textline_orientation: true
+      description: "Best accuracy, slower processing"
+  
+  # Default profile to use
+  default_profile: "balanced"
+  
+  # Model management
+  models:
+    auto_download: true
+    cache_cleanup: false                  # Keep models cached for performance
+    update_check: false                   # Don't check for updates automatically
+  
+  # Error handling
+  error_handling:
+    retry_on_failure: true
+    max_retries: 3
+    fallback_to_minimal: true            # Fall back to minimal config if profile fails
+    
+  # Logging
+  logging:
+    log_model_loading: true
+    log_prediction_time: true
+    suppress_paddle_warnings: true
+
+# Legacy parameter mapping (for backward compatibility in code)
+legacy_paddleocr:
+  # Old parameters -> New parameters mapping
+  parameter_mapping:
+    use_angle_cls: "use_textline_orientation"
+    show_log: null                        # No longer supported
+    use_space_char: null                  # No longer supported  
+    use_gpu: null                         # No longer supported
+    rec_algorithm: null                   # Auto-detected in v3.1.0
+    det_algorithm: null                   # Auto-detected in v3.1.0
+    languages: "primary_languages"       # Mapped to new format
+  
+  # Deprecation warnings
+  deprecated_parameters: [
+    "use_angle_cls", 
+    "show_log", 
+    "use_space_char", 
+    "use_gpu",
+    "rec_algorithm",
+    "det_algorithm"
+  ]

@@ -1,0 +1,6 @@
+# Arch Linux system dependencies
+# Install with: sudo pacman -S tesseract tesseract-data-eng tesseract-data-ind poppler
+tesseract-ocr
+tesseract-ocr-eng
+tesseract-ocr-ind
+poppler-utils

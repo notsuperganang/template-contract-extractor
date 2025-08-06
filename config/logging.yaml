@@ -1,0 +1,75 @@
+version: 1
+disable_existing_loggers: false
+
+formatters:
+  detailed:
+    format: '%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+  
+  simple:
+    format: '%(levelname)s - %(message)s'
+  
+  json:
+    format: '{"timestamp": "%(asctime)s", "logger": "%(name)s", "level": "%(levelname)s", "function": "%(funcName)s", "line": %(lineno)d, "message": "%(message)s"}'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+
+handlers:
+  console:
+    class: logging.StreamHandler
+    level: INFO
+    formatter: detailed
+    stream: ext://sys.stdout
+  
+  file_info:
+    class: logging.FileHandler
+    level: INFO
+    formatter: detailed
+    filename: output/logs/telkom_extractor.log
+    mode: a
+    encoding: utf-8
+  
+  file_error:
+    class: logging.FileHandler
+    level: ERROR
+    formatter: detailed
+    filename: output/logs/telkom_extractor_errors.log
+    mode: a
+    encoding: utf-8
+  
+  file_debug:
+    class: logging.FileHandler
+    level: DEBUG
+    formatter: json
+    filename: output/logs/telkom_extractor_debug.log
+    mode: a
+    encoding: utf-8
+
+loggers:
+  telkom_extractor:
+    level: DEBUG
+    handlers: [console, file_info, file_error, file_debug]
+    propagate: false
+  
+  telkom_extractor.core:
+    level: DEBUG
+    handlers: [file_debug]
+    propagate: true
+  
+  telkom_extractor.extractors:
+    level: DEBUG
+    handlers: [file_debug]
+    propagate: true
+  
+  paddleocr:
+    level: WARNING
+    handlers: [file_error]
+    propagate: false
+  
+  ultralytics:
+    level: WARNING
+    handlers: [file_error]
+    propagate: false
+
+root:
+  level: INFO
+  handlers: [console, file_info]

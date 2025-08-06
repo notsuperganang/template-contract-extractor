@@ -1,0 +1,78 @@
+telkom_2024:
+  name: "Telkom Contract 2024"
+  version: "1.0"
+  description: "Standard Telkom contract template"
+  
+  # Document identification patterns
+  identification:
+    header_text: ["KONTRAK BERLANGGANAN", "TELKOM", "PT TELEKOMUNIKASI INDONESIA"]
+    footer_patterns: ["Page * of *"]
+    contract_number_pattern: "K\\.TEL\\.[\\d\\/\\w\\-]+"
+  
+  # Layout regions (relative coordinates)
+  regions:
+    header:
+      top: 0.0
+      bottom: 0.15
+      left: 0.0
+      right: 1.0
+    
+    customer_info:
+      top: 0.15
+      bottom: 0.45
+      left: 0.0
+      right: 1.0
+    
+    service_table:
+      top: 0.45
+      bottom: 0.85
+      left: 0.0
+      right: 1.0
+    
+    footer:
+      top: 0.85
+      bottom: 1.0
+      left: 0.0
+      right: 1.0
+
+  # Field mappings
+  fields:
+    customer_name:
+      region: "customer_info"
+      patterns: ["Nama\\s*:?\\s*(.+)", "Name\\s*:?\\s*(.+)"]
+      required: true
+    
+    customer_address:
+      region: "customer_info" 
+      patterns: ["Alamat\\s*:?\\s*(.+)", "Address\\s*:?\\s*(.+)"]
+      required: true
+    
+    npwp:
+      region: "customer_info"
+      patterns: ["NPWP\\s*:?\\s*([\\d\\.\\-]+)", "Tax ID\\s*:?\\s*([\\d\\.\\-]+)"]
+      required: true
+    
+    contract_number:
+      region: "header"
+      patterns: ["(K\\.TEL\\.[\\d\\/\\w\\-]+)", "Contract.*?([K]\\.[\\w\\d\\/\\-]+)"]
+      required: true
+    
+    contract_start_date:
+      region: "customer_info"
+      patterns: ["berlaku sejak tanggal\\s+([\\d\\-\\/]+)", "effective from\\s+([\\d\\-\\/]+)"]
+      required: true
+    
+    contract_end_date:
+      region: "customer_info" 
+      patterns: ["hingga\\s+([\\d\\-\\/]+)", "until\\s+([\\d\\-\\/]+)"]
+      required: true
+
+  # Table structure for service details
+  service_table:
+    headers: ["NO", "LAYANAN", "JUMLAH", "ALAMAT INSTALASI", "PIC", "LEBAR PITA", "INSTALASI", "BULANAN", "TAHUNAN", "KET"]
+    column_patterns:
+      service_name: "LAYANAN"
+      quantity: "JUMLAH"
+      monthly_cost: "BULANAN"
+      yearly_cost: "TAHUNAN"
+      installation_address: "ALAMAT INSTALASI"
