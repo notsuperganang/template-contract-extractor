@@ -9,11 +9,12 @@ system:
 
 models:
   doclayout_yolo:
-    model_path: "./models/doclayout_yolo.pt"
+    model_path: "./models/doclayout_yolo_docstructbench_imgsz1024.pt"
     confidence_threshold: 0.3
     device: "cpu"
     image_size: 1024
-    download_url: "https://github.com/opendatalab/DocLayout-YOLO/releases/download/v1.0/doclayout_yolo.pt"
+    model_name: "doclayout_yolo_docstructbench_imgsz1024" 
+    skip_download: true  # Flag to skip download logic
   
   paddleocr:
     # PaddleOCR v3.1.0 official parameters

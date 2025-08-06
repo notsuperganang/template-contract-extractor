@@ -1,12 +1,13 @@
 """
 PDF processing module for Telkom Contract Extractor
 Handles PDF to image conversion and basic preprocessing
+Enhanced with better error handling and diagnostics
 """
 
 import os
 import tempfile
 from pathlib import Path
-from typing import List, Tuple, Optional, Union
+from typing import List, Tuple, Optional, Union, Dict, Any
 import logging
 
 import cv2
@@ -30,6 +31,7 @@ class PDFProcessor(LoggerMixin):
     """
     Handles PDF document processing and conversion to images
     Optimized for CPU processing with configurable DPI and preprocessing
+    Enhanced error handling for robust PDF processing
     """
     
     def __init__(self):
@@ -38,21 +40,34 @@ class PDFProcessor(LoggerMixin):
         self.temp_dir = Path(config.get_setting('system.temp_dir', './temp'))
         self.temp_dir.mkdir(parents=True, exist_ok=True)
         
-        # Verify poppler installation
+        # Verify poppler installation with better diagnostics
         self._verify_poppler()
     
     def _verify_poppler(self) -> None:
-        """Verify that poppler-utils is installed"""
+        """Verify that poppler-utils is installed with detailed diagnostics"""
         try:
             from pdf2image.exceptions import PDFInfoNotInstalledError, PDFPageCountError
-            # Test with a minimal call
-            pdf2image.pdfinfo_from_path
-            self.logger.info("Poppler-utils verified successfully")
+            
+            # Test with pdfinfo_from_path to check poppler installation
+            test_commands = ['pdfinfo', 'pdftoppm', 'pdftocairo']
+            
+            import shutil
+            missing_commands = []
+            for cmd in test_commands:
+                if not shutil.which(cmd):
+                    missing_commands.append(cmd)
+            
+            if missing_commands:
+                self.logger.warning(f"Missing poppler commands: {missing_commands}")
+                self.logger.warning("Install poppler-utils: sudo pacman -S poppler (Arch) or sudo apt install poppler-utils (Ubuntu)")
+            else:
+                self.logger.info("✅ Poppler-utils verified successfully")
+                
         except ImportError as e:
             self.logger.error("pdf2image not properly installed")
             raise RuntimeError("pdf2image package not found") from e
         except Exception as e:
-            self.logger.warning(f"Could not verify poppler installation: {e}")
+            self.logger.warning(f"Could not fully verify poppler installation: {e}")
     
     @log_function_call
     def convert_pdf_to_images(
@@ -62,7 +77,7 @@ class PDFProcessor(LoggerMixin):
         page_range: Optional[Tuple[int, int]] = None
     ) -> List[Path]:
         """
-        Convert PDF pages to high-quality images
+        Convert PDF pages to high-quality images with enhanced error handling
         
         Args:
             pdf_path: Path to PDF file
@@ -80,6 +95,13 @@ class PDFProcessor(LoggerMixin):
         if not pdf_path.exists():
             raise FileNotFoundError(f"PDF file not found: {pdf_path}")
         
+        # Check if file is readable
+        try:
+            with open(pdf_path, 'rb') as f:
+                f.read(1)
+        except PermissionError:
+            raise RuntimeError(f"Permission denied reading PDF file: {pdf_path}")
+        
         if output_dir is None:
             output_dir = self.temp_dir / f"pdf_pages_{pdf_path.stem}"
         else:
@@ -91,28 +113,103 @@ class PDFProcessor(LoggerMixin):
         self.logger.info(f"Output directory: {output_dir}")
         self.logger.info(f"DPI: {self.dpi}")
         
+        # First, get PDF info for diagnostics
         try:
-            # Convert PDF to PIL Images
-            convert_kwargs = {
-                'dpi': self.dpi,
-                'fmt': 'RGB',
-                'thread_count': config.get_setting('system.cpu_threads', 4),
-                'use_pdftocairo': True,  # Better quality on Linux
-                'timeout': config.get_setting('performance.timeout_seconds', 300)
-            }
+            pdf_info = pdf2image.pdfinfo_from_path(str(pdf_path))
+            self.logger.info(f"PDF Info: {pdf_info.get('Pages', 'unknown')} pages")
             
-            if page_range:
-                convert_kwargs['first_page'] = page_range[0]
-                convert_kwargs['last_page'] = page_range[1]
-                self.logger.info(f"Converting pages {page_range[0]} to {page_range[1]}")
+            if pdf_info.get('Encrypted', 'no') == 'yes':
+                raise RuntimeError("PDF is password protected and cannot be processed")
+                
+        except pdf2image.exceptions.PDFInfoNotInstalledError:
+            self.logger.error("pdfinfo command not found. Install poppler-utils")
+            raise RuntimeError("poppler-utils not installed. Install with: sudo pacman -S poppler")
+        except Exception as e:
+            self.logger.warning(f"Could not get PDF info: {e}")
+        
+        try:
+            # Convert PDF to PIL Images with multiple fallback strategies
+            # Start with same parameters that work in manual test
             
-            pil_images = pdf2image.convert_from_path(str(pdf_path), **convert_kwargs)
+            pil_images = None
+            conversion_method = "unknown"
+            
+            # Strategy 1: Use same minimal parameters as successful manual test
+            try:
+                convert_kwargs = {
+                    'dpi': 200,  # Same as working manual test
+                }
+                
+                if page_range:
+                    convert_kwargs['first_page'] = page_range[0]
+                    convert_kwargs['last_page'] = page_range[1]
+                    self.logger.info(f"Converting pages {page_range[0]} to {page_range[1]}")
+                
+                pil_images = pdf2image.convert_from_path(str(pdf_path), **convert_kwargs)
+                conversion_method = "manual_test_params"
+                self.logger.info("Using same parameters as successful manual test")
+                
+            except Exception as e:
+                self.logger.warning(f"Manual test params failed: {e}")
+                
+                # Strategy 2: Try with original DPI but minimal params
+                try:
+                    convert_kwargs = {
+                        'dpi': self.dpi,  # Original DPI (300)
+                    }
+                    
+                    if page_range:
+                        convert_kwargs['first_page'] = page_range[0]
+                        convert_kwargs['last_page'] = page_range[1]
+                    
+                    pil_images = pdf2image.convert_from_path(str(pdf_path), **convert_kwargs)
+                    conversion_method = "original_dpi_minimal"
+                    self.logger.info("Using original DPI with minimal parameters")
+                    
+                except Exception as e2:
+                    self.logger.warning(f"Original DPI minimal failed: {e2}")
+                    
+                    # Strategy 3: Try with output folder (recommended by docs)
+                    try:
+                        convert_kwargs = {
+                            'dpi': 200,
+                            'output_folder': str(output_dir),
+                            'thread_count': 1
+                        }
+                        
+                        if page_range:
+                            convert_kwargs['first_page'] = page_range[0]
+                            convert_kwargs['last_page'] = page_range[1]
+                        
+                        pil_images = pdf2image.convert_from_path(str(pdf_path), **convert_kwargs)
+                        conversion_method = "with_output_folder"
+                        self.logger.info("Using output folder strategy")
+                        
+                    except Exception as e3:
+                        self.logger.warning(f"Output folder strategy failed: {e3}")
+                        
+                        # Strategy 4: Ultra minimal - just the PDF path
+                        try:
+                            if page_range:
+                                pil_images = pdf2image.convert_from_path(
+                                    str(pdf_path), 
+                                    first_page=page_range[0], 
+                                    last_page=page_range[1]
+                                )
+                            else:
+                                pil_images = pdf2image.convert_from_path(str(pdf_path))
+                            
+                            conversion_method = "ultra_minimal"
+                            self.logger.info("Using ultra minimal parameters")
+                            
+                        except Exception as e4:
+                            raise RuntimeError(f"All conversion strategies failed. Last error: {e4}")
             
             if not pil_images:
                 raise RuntimeError("No pages were converted from PDF")
             
-            self.logger.info(f"Successfully converted {len(pil_images)} pages")
-            
+            self.logger.info(f"Successfully converted {len(pil_images)} pages using {conversion_method}")
+                    
             # Save images and collect paths
             image_paths = []
             for i, pil_image in enumerate(pil_images, start=1):
@@ -126,12 +223,19 @@ class PDFProcessor(LoggerMixin):
                 page_filename = f"page_{i:03d}.png"
                 image_path = output_dir / page_filename
                 
-                pil_image.save(str(image_path), 'PNG', quality=95, optimize=True)
-                image_paths.append(image_path)
-                
-                self.logger.debug(f"Saved page {i} to {image_path}")
+                # Save with error handling
+                try:
+                    pil_image.save(str(image_path), 'PNG', quality=95, optimize=True)
+                    image_paths.append(image_path)
+                    self.logger.debug(f"Saved page {i} to {image_path}")
+                except Exception as e:
+                    self.logger.error(f"Failed to save page {i}: {e}")
+                    # Continue with other pages
             
-            self.logger.info(f"All pages saved to: {output_dir}")
+            if not image_paths:
+                raise RuntimeError("No pages were successfully saved")
+            
+            self.logger.info(f"Successfully saved {len(image_paths)} pages to: {output_dir}")
             return image_paths
             
         except pdf2image.exceptions.PDFInfoNotInstalledError:
@@ -237,7 +341,7 @@ class PDFProcessor(LoggerMixin):
     @log_function_call  
     def get_pdf_info(self, pdf_path: Union[str, Path]) -> dict:
         """
-        Get basic information about PDF file
+        Get basic information about PDF file with enhanced error handling
         
         Args:
             pdf_path: Path to PDF file
@@ -248,29 +352,51 @@ class PDFProcessor(LoggerMixin):
         pdf_path = Path(pdf_path)
         
         try:
-            info = pdf2image.pdfinfo_from_path(str(pdf_path))
+            # Basic file info
+            if not pdf_path.exists():
+                return {'error': f'File not found: {pdf_path}'}
             
-            pdf_info = {
-                'file_path': str(pdf_path),
-                'file_size_mb': pdf_path.stat().st_size / (1024 * 1024),
-                'page_count': info.get('Pages', 0),
-                'title': info.get('Title', ''),
-                'author': info.get('Author', ''),
-                'creator': info.get('Creator', ''),
-                'producer': info.get('Producer', ''),
-                'creation_date': info.get('CreationDate', ''),
-                'modification_date': info.get('ModDate', ''),
-                'page_size': info.get('Page size', ''),
-                'page_rot': info.get('Page rot', ''),
-                'encrypted': info.get('Encrypted', 'no') == 'yes'
-            }
+            file_size_mb = pdf_path.stat().st_size / (1024 * 1024)
             
-            self.logger.info(f"PDF Info: {pdf_info['page_count']} pages, {pdf_info['file_size_mb']:.1f}MB")
-            return pdf_info
+            # Get PDF metadata
+            try:
+                info = pdf2image.pdfinfo_from_path(str(pdf_path))
+                
+                pdf_info = {
+                    'file_path': str(pdf_path),
+                    'file_size_mb': file_size_mb,
+                    'page_count': info.get('Pages', 0),
+                    'title': info.get('Title', ''),
+                    'author': info.get('Author', ''),
+                    'creator': info.get('Creator', ''),
+                    'producer': info.get('Producer', ''),
+                    'creation_date': info.get('CreationDate', ''),
+                    'modification_date': info.get('ModDate', ''),
+                    'page_size': info.get('Page size', ''),
+                    'page_rot': info.get('Page rot', ''),
+                    'encrypted': info.get('Encrypted', 'no') == 'yes',
+                    'pdf_version': info.get('PDF version', ''),
+                    'can_process': info.get('Encrypted', 'no') != 'yes'  # Can process if not encrypted
+                }
+                
+                self.logger.info(f"PDF Info: {pdf_info['page_count']} pages, {pdf_info['file_size_mb']:.1f}MB")
+                
+                if pdf_info['encrypted']:
+                    self.logger.warning("PDF is password protected")
+                
+                return pdf_info
+                
+            except pdf2image.exceptions.PDFInfoNotInstalledError:
+                return {
+                    'file_path': str(pdf_path),
+                    'file_size_mb': file_size_mb,
+                    'error': 'poppler-utils not installed',
+                    'can_process': False
+                }
             
         except Exception as e:
             self.logger.error(f"Failed to get PDF info: {e}")
-            return {'error': str(e)}
+            return {'error': str(e), 'can_process': False}
     
     def cleanup_temp_files(self, older_than_hours: int = 24) -> None:
         """
@@ -304,3 +430,57 @@ class PDFProcessor(LoggerMixin):
                 
         except Exception as e:
             self.logger.error(f"Failed to cleanup temp files: {e}")
+    
+    def diagnose_pdf_issues(self, pdf_path: Union[str, Path]) -> Dict[str, Any]:
+        """
+        Diagnose potential issues with PDF processing
+        
+        Args:
+            pdf_path: Path to PDF file
+            
+        Returns:
+            Dictionary with diagnostic information
+        """
+        pdf_path = Path(pdf_path)
+        
+        diagnostics = {
+            'file_exists': pdf_path.exists(),
+            'file_readable': False,
+            'file_size_mb': 0,
+            'poppler_installed': True,
+            'pdf_info_accessible': False,
+            'recommendations': []
+        }
+        
+        # Check file existence and readability
+        if pdf_path.exists():
+            try:
+                with open(pdf_path, 'rb') as f:
+                    f.read(1)
+                diagnostics['file_readable'] = True
+                diagnostics['file_size_mb'] = pdf_path.stat().st_size / (1024 * 1024)
+            except Exception as e:
+                diagnostics['recommendations'].append(f"File not readable: {e}")
+        else:
+            diagnostics['recommendations'].append("PDF file does not exist")
+        
+        # Check poppler installation
+        import shutil
+        required_commands = ['pdfinfo', 'pdftoppm']
+        missing_commands = [cmd for cmd in required_commands if not shutil.which(cmd)]
+        
+        if missing_commands:
+            diagnostics['poppler_installed'] = False
+            diagnostics['recommendations'].append(f"Install poppler-utils. Missing commands: {missing_commands}")
+        
+        # Check PDF accessibility
+        if diagnostics['file_readable']:
+            try:
+                info = pdf2image.pdfinfo_from_path(str(pdf_path))
+                diagnostics['pdf_info_accessible'] = True
+                if info.get('Encrypted', 'no') == 'yes':
+                    diagnostics['recommendations'].append("PDF is password protected")
+            except Exception as e:
+                diagnostics['recommendations'].append(f"Cannot access PDF info: {e}")
+        
+        return diagnostics

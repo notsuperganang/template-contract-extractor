@@ -2,5 +2,7 @@
 Template modules for Telkom Contract Extractor
 """
 
-# Will be populated as templates are implemented
-__all__ = []
+from .base_template import BaseTemplate
+from .telkom_template import TelkomTemplate
+
+__all__ = ['BaseTemplate', 'TelkomTemplate']
